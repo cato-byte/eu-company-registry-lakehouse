@@ -4,8 +4,9 @@ Serverless bills DBUs for the compute a run actually uses, and nothing in Databr
 that before a run. This estimator works the way capacity planners do: cost scales with the
 bytes each stage reads, times a per-stage DBU/GB coefficient learned from past runs.
 
-  1. ``registry-cost report-sql``  prints the system-table query that gives real DBUs per run
-     (system.billing.usage joined with system.billing.list_prices).
+  1. ``registry-cost report-sql``  prints the system-table query that gives the real usage and
+     list cost per run and SKU of one job (system.billing.usage joined with
+     system.billing.list_prices). Parameters: :workspace_id, :job_id, :days.
   2. ``registry-cost calibrate``   fits DBU/GB per stage from that history (CSV export).
   3. ``registry-cost estimate``    predicts DBUs and USD for the current landing sizes, with a
      range. Before calibration it uses conservative priors and says so.
@@ -33,33 +34,33 @@ FIXED_DBU_PER_TASK = 0.02  # start-up and small-table overhead per task
 DEFAULT_USD_PER_DBU = 0.35  # placeholder: check your own list price
 
 REPORT_SQL = """
--- Real DBUs and list cost per job run and task (Unity Catalog system tables).
-WITH usage AS (
-  SELECT
-    usage_metadata.job_id      AS job_id,
-    usage_metadata.job_run_id  AS run_id,
-    usage_metadata.job_name    AS job_name,
-    usage_date,
-    sku_name,
-    usage_quantity             AS dbus,
-    usage_start_time
-  FROM system.billing.usage
-  WHERE usage_metadata.job_id IS NOT NULL
-    AND product_features.is_serverless
-    AND usage_date >= current_date() - INTERVAL 90 DAYS
-)
-SELECT u.job_name, u.job_id, u.run_id, MIN(u.usage_start_time) AS started,
-       SUM(u.dbus) AS dbus,
-       SUM(u.dbus * p.pricing.effective_list.default) AS list_cost_usd
-FROM usage u
+SELECT
+  u.usage_metadata.job_run_id      AS run_id,
+  u.sku_name,
+  u.usage_unit,
+  u.product_features.is_serverless AS is_serverless,
+  MIN(u.usage_start_time)          AS started,
+  SUM(u.usage_quantity)            AS usage_quantity,
+  SUM(u.usage_quantity *
+      COALESCE(p.pricing.effective_list.default, p.pricing.default)) AS list_cost_usd,
+  COUNT_IF(p.sku_name IS NULL)     AS unpriced_rows,
+  MAX(u.ingestion_date)            AS last_billing_update,
+  COUNT_IF(u.record_type <> 'ORIGINAL') AS correction_rows
+FROM system.billing.usage u
 LEFT JOIN system.billing.list_prices p
-  ON u.sku_name = p.sku_name
- AND u.usage_start_time >= p.price_start_time
- AND (p.price_end_time IS NULL OR u.usage_start_time < p.price_end_time)
-WHERE u.job_name LIKE '%registry%'
+  ON  u.sku_name   = p.sku_name
+  AND u.cloud      = p.cloud
+  AND u.usage_unit = p.usage_unit
+  AND u.usage_start_time >= p.price_start_time
+  AND (p.price_end_time IS NULL OR u.usage_end_time <= p.price_end_time)
+WHERE u.workspace_id = :workspace_id
+  AND u.usage_metadata.job_id = :job_id
+  AND u.usage_date >= date_sub(current_date(), :days)
 GROUP BY ALL
-ORDER BY started DESC
+ORDER BY started DESC, run_id, sku_name
 """.strip()
+# What every column and clause means: docs/cost.md, "Real cost per run".
+DEFAULT_REPORT_DAYS = 90
 
 
 @dataclass(frozen=True)

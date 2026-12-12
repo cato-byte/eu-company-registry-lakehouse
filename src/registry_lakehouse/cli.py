@@ -7,7 +7,8 @@
     registry-lakehouse geo
     registry-lakehouse gold
     registry-lakehouse publish [--samples]
-    registry-lakehouse cost-report                 # real DBUs per run from system tables (Databricks only)
+    registry-lakehouse cost-report --workspace-id W --job-id J [--cost-days 90]
+                                                   # real cost per run and SKU from system tables (Databricks only)
     registry-lakehouse all     [--samples]        # whole pipeline, e.g. locally on fixtures
 
 Every task fails loudly (non-zero exit), so Databricks job notifications fire. Non-fatal findings
@@ -25,6 +26,7 @@ from datetime import date
 from registry_lakehouse.config import Settings, settings_from_env
 from registry_lakehouse.contracts import COUNTRY_CODES
 from registry_lakehouse.ops.alerts import notify
+from registry_lakehouse.ops.cost import DEFAULT_REPORT_DAYS
 
 log = logging.getLogger("registry_lakehouse")
 
@@ -93,17 +95,19 @@ def run_detect(spark, settings: Settings):
     return changes
 
 
-def run_cost_report(spark, settings: Settings) -> None:
+def run_cost_report(spark, settings: Settings, workspace_id: str, job_id: str, days: int) -> None:
     from registry_lakehouse.ops.cost import REPORT_SQL
     from registry_lakehouse.spark import ensure_schema
 
     try:
-        report = spark.sql(REPORT_SQL)
+        report = spark.sql(REPORT_SQL, args={"workspace_id": workspace_id, "job_id": job_id, "days": days})
     except Exception as exc:  # system tables are a Databricks/Unity Catalog feature
         log.warning("cost report skipped (system tables unavailable): %s", str(exc).splitlines()[0])
         return
     ensure_schema(spark, settings.catalog, settings.ops_schema)
-    report.write.format("delta").mode("overwrite").saveAsTable(settings.table("ops", "cost_by_run"))
+    # overwriteSchema: the table is rebuilt from scratch each run, and its columns may change between versions.
+    (report.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+     .saveAsTable(settings.table("ops", "cost_by_run")))
 
 
 def load_secrets(scope: str | None) -> None:
@@ -134,7 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--geocode-batch", type=int, default=1000)
     ap.add_argument("--samples", action="store_true", help="export stage samples (synthetic data only!)")
     ap.add_argument("--secret-scope", default=None, help="Databricks secret scope (pseudonym-key, alert-webhook)")
+    ap.add_argument("--workspace-id", help="cost-report: workspace of the job (in the job: {{workspace.id}})")
+    ap.add_argument("--job-id", help="cost-report: job to report on (in the job: {{job.id}})")
+    ap.add_argument("--cost-days", type=int, default=DEFAULT_REPORT_DAYS,
+                    help="cost-report: days of billing history to read")
     args = ap.parse_args(argv)
+    if args.stage == "cost-report" and not (args.workspace_id and args.job_id):
+        ap.error("cost-report needs --workspace-id and --job-id")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     from registry_lakehouse.spark import get_spark
@@ -165,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.stage in ("publish", "all"):
             run_publish(spark, settings, args.samples)
         if args.stage == "cost-report":
-            run_cost_report(spark, settings)
+            run_cost_report(spark, settings, args.workspace_id, args.job_id, args.cost_days)
     except Exception as exc:
         notify("ERROR", f"stage '{args.stage}' failed for {countries}", f"{type(exc).__name__}: {exc}")
         raise

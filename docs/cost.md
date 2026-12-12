@@ -11,7 +11,7 @@ bill follows how much data each task scans and shuffles, and for how long.
 ```bash
 registry-cost estimate --sizes FR=9.3GB,GB=2.6GB,IE=184MB,NO=2.8GB,EE=92MB,ES=69MB --usd-per-dbu <your price>
 registry-cost estimate --landing s3://<bucket>/<prefix>/landing      # reads object sizes
-registry-cost report-sql                                            # query for real costs per run
+registry-cost report-sql                                            # query for real costs per run and SKU
 registry-cost calibrate history.csv > coefficients.json              # fit DBU/GB per stage
 registry-cost estimate --sizes ... --coefficients coefficients.json  # calibrated prediction
 ```
@@ -27,6 +27,72 @@ After 3-5 production runs, export the result of `report-sql` together with input
 (`stage,input_gb,dbus` CSV) and run `calibrate`. From then on the estimate comes from the
 workspace's own history. The `cost_report` task writes the same query result to `ops.cost_by_run`
 after every run, so that history builds up without manual work.
+
+## Real cost per run (`report-sql`, `cost_report`)
+
+`registry-cost report-sql` prints the query; the `cost_report` task runs it at the end of every job
+run (for the last 90 days) and overwrites `ops.cost_by_run` with the result. It reads two
+Unity Catalog system tables:
+
+* `system.billing.usage`, the billing log: one row says that this much of a SKU (a product
+  Databricks charges for, such as serverless jobs compute in a region) was used in one time slot,
+  usually an hour, by one workload. It covers the whole account, every workspace.
+* `system.billing.list_prices`, the price list: the price of each SKU and the period it was valid.
+
+### Parameters
+
+| Parameter | Meaning | In the job |
+|---|---|---|
+| `:workspace_id` | Workspace the job lives in. Job ids are only unique within a workspace. | `{{workspace.id}}` |
+| `:job_id` | The job to report on. Selecting by id, not by name, leaves out dev and personal copies. | `{{job.id}}` |
+| `:days` | How far back to read, by the day the usage happened. 90 for history; a short window such as 7 is enough to follow late billing. | `--cost-days 90` |
+
+In the Databricks SQL editor the three parameters appear as input fields when the query is pasted.
+
+### Columns
+
+One row per run, SKU and unit.
+
+| Column | Meaning |
+|---|---|
+| `run_id` | The job run (`usage_metadata.job_run_id`). Filled for serverless jobs and job clusters. |
+| `sku_name` | What was billed. A run that used two SKUs has two rows. |
+| `usage_unit` | Unit of `usage_quantity`: usually `DBU`, but some products bill in other units. |
+| `is_serverless` | `true`: serverless, the machines are included in the price. `false`: classic job cluster, the machines are billed by the cloud provider and are **not** in this table, so the run looks cheaper than it was. |
+| `started` | Earliest billing slot of this run and SKU. |
+| `usage_quantity` | Total used. All rows are summed on purpose: a billing correction adds a `RETRACTION` row (a negative copy of the wrong row) and a `RESTATEMENT` row (the corrected value), so the sum is the corrected total. |
+| `list_cost_usd` | `usage_quantity` × price. The price is `pricing.effective_list.default`: the promotional price while a promotion applies, the list price otherwise (falling back to `pricing.default` if it is missing). Not included: negotiated discounts, prepaid commitments, classic cluster machines. |
+| `unpriced_rows` | Billing rows that found no price. They still count in `usage_quantity`, but not in `list_cost_usd`; above 0 means the cost is too low. |
+| `last_billing_update` | Latest `ingestion_date` of the run's rows. Usage arrives hours after a run (typically within 12) and corrections can arrive days later: while this date still moves, the run's cost is not final. |
+| `correction_rows` | Number of `RETRACTION` / `RESTATEMENT` rows: shows which runs Databricks corrected. |
+
+### How prices are matched
+
+The price join matches on `sku_name`, `cloud` and `usage_unit`, and only accepts a price whose
+validity period contains the whole usage slot (`price_end_time IS NULL` is the current price).
+Without `cloud` and `usage_unit` one usage row can match several prices and be counted twice,
+quantity included; without the time condition an expired price could be used. It is a `LEFT JOIN`:
+usage without a matching price is kept and flagged in `unpriced_rows` rather than dropped.
+
+### Freshness
+
+The `cost_report` task runs inside the run it reports on, so that run's own usage is not billed
+yet; it appears in the next run's report. Older runs are recalculated from scratch every time, which
+also picks up late corrections.
+
+### Comparing with other numbers
+
+The account console shows list prices, so its usage figures should match `list_cost_usd`. The cloud
+invoice will not: it applies negotiated discounts and commitments, and includes the machines of
+classic clusters. Serverless and classic runs should not be compared on this table alone.
+
+Running the query is not free: it needs compute (the job's own serverless compute in `cost_report`,
+or a SQL warehouse in the editor, billed while it is on). It reads only billing rows, so the
+cost is small next to a pipeline run.
+
+References: [billable usage table](https://docs.databricks.com/aws/en/admin/system-tables/billing),
+[pricing table](https://docs.databricks.com/aws/en/admin/system-tables/pricing),
+[job costs with system tables](https://docs.databricks.com/aws/en/admin/system-tables/jobs-cost).
 
 ## What keeps the bill small
 

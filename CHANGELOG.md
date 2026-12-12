@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The cost report selects runs by workspace and job id instead of `job_name LIKE '%registry%'`, so
+  dev and personal copies of the job are no longer counted; prices are matched on cloud and usage
+  unit too, so a usage row can no longer be priced twice. `ops.cost_by_run` now has one row per run
+  and SKU, with the usage unit, serverless flag, unpriced rows, last billing update and corrections
+  ([#22]). Every column is explained in [docs/cost.md](docs/cost.md#real-cost-per-run-report-sql-cost_report).
 - Silver no longer re-parses a register snapshot that changed no company, or only removed some:
   every merged snapshot is recorded in `ops.silver_snapshots`, which also backs the out-of-order
   guard ([#8]).
@@ -86,3 +91,4 @@ First tagged release: the pipeline as it runs in production.
 [#7]: https://github.com/cato-byte/eu-company-registry-lakehouse/pull/7
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
+[#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
