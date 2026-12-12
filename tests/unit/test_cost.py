@@ -39,4 +39,129 @@ def test_cli_renders_uncalibrated_warning(capsys):
 
 def test_report_sql_targets_system_tables(capsys):
     cost.main(["report-sql"])
-    assert "system.billing.usage" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "system.billing.usage" in out
+    assert ":workspace_id" in out and ":job_id" in out and ":days" in out
+    assert "job_name" not in out  # never select runs by name: it matches dev and personal copies
+
+
+# --- The report query, run on local Spark against fake system tables ---------------------------
+
+USAGE_SCHEMA = (
+    "workspace_id string, cloud string, sku_name string, usage_unit string, "
+    "usage_start_time timestamp, usage_end_time timestamp, usage_date date, usage_quantity double, "
+    "record_type string, ingestion_date date, "
+    "usage_metadata struct<job_id: string, job_run_id: string>, product_features struct<is_serverless: boolean>"
+)
+PRICES_SCHEMA = (
+    "sku_name string, cloud string, usage_unit string, price_start_time timestamp, price_end_time timestamp, "
+    "pricing struct<`default`: double, effective_list: struct<`default`: double>>"
+)
+
+
+@pytest.fixture
+def cost_report(spark):
+    """Runs REPORT_SQL for workspace 111 / job 42 over fake billing rows; returns {(run, sku): row}."""
+    from datetime import date, datetime, timedelta
+
+    day = date.today() - timedelta(days=1)
+    h = datetime(day.year, day.month, day.day, 10)
+    hour = timedelta(hours=1)
+    old = date.today() - timedelta(days=100)
+
+    def usage(sku, unit, qty, record="ORIGINAL", ws="111", job="42", run="r1", when=day, ingested=None):
+        start = datetime(when.year, when.month, when.day, 10)
+        return (ws, "AWS", sku, unit, start, start + hour, when, qty, record, ingested or when,
+                (job, run), (True,))
+
+    rows = [
+        usage("JOBS_SERVERLESS", "DBU", 10.0),                                   # billed 10 ...
+        usage("JOBS_SERVERLESS", "DBU", -10.0, "RETRACTION", ingested=day + timedelta(days=1)),
+        usage("JOBS_SERVERLESS", "DBU", 8.0, "RESTATEMENT", ingested=day + timedelta(days=1)),  # ... really 8
+        usage("STORAGE", "GB", 5.0),                                             # not measured in DBUs
+        usage("UNPRICED_SKU", "DBU", 2.0),                                       # no price row at all
+        usage("JOBS_SERVERLESS", "DBU", 99.0, job="43", run="dev"),              # another job (dev copy)
+        usage("JOBS_SERVERLESS", "DBU", 99.0, ws="222", run="other-ws"),         # same job id, other workspace
+        usage("JOBS_SERVERLESS", "DBU", 99.0, run="old", when=old),              # outside the window
+    ]
+    prices = [
+        ("JOBS_SERVERLESS", "AWS", "DBU", h - 400 * 24 * hour, h - 200 * 24 * hour, (0.90, (0.90,))),  # expired
+        ("JOBS_SERVERLESS", "AWS", "DBU", h - 200 * 24 * hour, None, (0.50, (0.35,))),  # current, promotion
+        ("JOBS_SERVERLESS", "AZURE", "DBU", h - 200 * 24 * hour, None, (0.60, (0.60,))),  # other cloud
+        ("STORAGE", "AWS", "DBU", h - 200 * 24 * hour, None, (1.00, (1.00,))),           # wrong unit
+        ("STORAGE", "AWS", "GB", h - 200 * 24 * hour, None, (0.01, None)),               # no effective_list
+    ]
+    spark.createDataFrame(rows, USAGE_SCHEMA).createOrReplaceTempView("fake_billing_usage")
+    spark.createDataFrame(prices, PRICES_SCHEMA).createOrReplaceTempView("fake_list_prices")
+    sql = (cost.REPORT_SQL.replace("system.billing.usage", "fake_billing_usage")
+           .replace("system.billing.list_prices", "fake_list_prices"))
+    out = spark.sql(sql, args={"workspace_id": "111", "job_id": "42", "days": 7}).collect()
+    return {(r.run_id, r.sku_name): r for r in out}, day
+
+
+@pytest.mark.spark
+def test_report_reads_only_this_job_in_this_workspace_and_window(cost_report):
+    report, _ = cost_report
+    assert set(report) == {("r1", "JOBS_SERVERLESS"), ("r1", "STORAGE"), ("r1", "UNPRICED_SKU")}
+
+
+@pytest.mark.spark
+def test_report_sums_corrections_and_uses_the_promotional_price(cost_report):
+    row = cost_report[0][("r1", "JOBS_SERVERLESS")]
+    assert row.usage_quantity == pytest.approx(8.0)  # 10 - 10 + 8
+    assert row.list_cost_usd == pytest.approx(8.0 * 0.35)  # effective_list, not default, not the expired price
+    assert row.correction_rows == 2
+    assert row.unpriced_rows == 0
+
+
+@pytest.mark.spark
+def test_report_matches_prices_on_unit_and_falls_back_to_default(cost_report):
+    row = cost_report[0][("r1", "STORAGE")]
+    assert row.usage_unit == "GB"
+    assert row.list_cost_usd == pytest.approx(5.0 * 0.01)  # the GB price only, counted once
+
+
+@pytest.mark.spark
+def test_report_keeps_unpriced_usage_and_flags_it(cost_report):
+    row = cost_report[0][("r1", "UNPRICED_SKU")]
+    assert row.usage_quantity == pytest.approx(2.0)
+    assert row.list_cost_usd is None
+    assert row.unpriced_rows == 1
+
+
+@pytest.mark.spark
+def test_report_shows_when_billing_last_changed(cost_report):
+    from datetime import timedelta
+
+    report, day = cost_report
+    assert report[("r1", "JOBS_SERVERLESS")].last_billing_update == day + timedelta(days=1)
+
+
+def test_cost_report_needs_workspace_and_job():
+    from registry_lakehouse import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["cost-report", "--job-id", "42"])
+
+
+def test_cost_report_passes_parameters_and_allows_new_columns(make_settings, monkeypatch):
+    from registry_lakehouse import cli
+
+    calls = {}
+
+    class FakeWriter:
+        def __getattr__(self, name):
+            def step(*a, **kw):
+                calls.setdefault(name, []).append(a)
+                return self
+            return step
+
+    class FakeSpark:
+        def sql(self, query, args=None):
+            calls["args"] = args
+            return type("DF", (), {"write": FakeWriter()})()
+
+    monkeypatch.setattr("registry_lakehouse.spark.ensure_schema", lambda *a, **kw: None)
+    cli.run_cost_report(FakeSpark(), make_settings("cost"), "111", "42", 7)
+    assert calls["args"] == {"workspace_id": "111", "job_id": "42", "days": 7}
+    assert ("overwriteSchema", "true") in calls["option"]
