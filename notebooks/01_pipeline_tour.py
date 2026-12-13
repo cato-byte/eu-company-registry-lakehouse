@@ -15,7 +15,7 @@
 # MAGIC
 # MAGIC ```
 # MAGIC detect_changes ─► has_changes ─► bronze (per country) ─► silver (per country) ─┐
-# MAGIC                               └► reference (gazetteer) ─────────────────────────┴► geo ─► gold ─► publish ─► cost_report
+# MAGIC                               └► reference (gazetteer) ─────────────────────────┴► geo ─► gold ─► publish ─► cost_report ─► cost_reconcile
 # MAGIC ```
 
 # COMMAND ----------

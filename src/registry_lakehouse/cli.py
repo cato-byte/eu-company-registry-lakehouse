@@ -9,6 +9,8 @@
     registry-lakehouse publish [--samples]
     registry-lakehouse cost-report --workspace-id W --job-id J [--cost-days 90]
                                                    # real cost per run and SKU from system tables (Databricks only)
+    registry-lakehouse cost-reconcile --workspace-id W --job-id J [--cost-days 45] [--settle-days 3]
+                                                   # settle past runs' cost in ops.cost_reconciled (Databricks only)
     registry-lakehouse all     [--samples]        # whole pipeline, e.g. locally on fixtures
 
 Every task fails loudly (non-zero exit), so Databricks job notifications fire. Non-fatal findings
@@ -26,7 +28,7 @@ from datetime import date
 from registry_lakehouse.config import Settings, settings_from_env
 from registry_lakehouse.contracts import COUNTRY_CODES
 from registry_lakehouse.ops.alerts import notify
-from registry_lakehouse.ops.cost import DEFAULT_REPORT_DAYS
+from registry_lakehouse.ops.cost import DEFAULT_RECONCILE_DAYS, DEFAULT_REPORT_DAYS, DEFAULT_SETTLE_DAYS
 
 log = logging.getLogger("registry_lakehouse")
 
@@ -110,6 +112,20 @@ def run_cost_report(spark, settings: Settings, workspace_id: str, job_id: str, d
      .saveAsTable(settings.table("ops", "cost_by_run")))
 
 
+def run_cost_reconcile(spark, settings: Settings, workspace_id: str, job_id: str, days: int,
+                       settle_days: int) -> None:
+    from registry_lakehouse.ops.cost_reconcile import reconcile_costs
+    from registry_lakehouse.spark import ensure_schema
+
+    ensure_schema(spark, settings.catalog, settings.ops_schema)
+    try:
+        reconcile_costs(spark, settings.table("ops", "cost_reconciled"), workspace_id, job_id, days, settle_days)
+    except Exception as exc:
+        if "system.billing" not in str(exc) and "TABLE_OR_VIEW_NOT_FOUND" not in str(exc):
+            raise
+        log.warning("cost reconcile skipped (system tables unavailable): %s", str(exc).splitlines()[0])
+
+
 def load_secrets(scope: str | None) -> None:
     """Expose Databricks secrets as env vars for the modules that need them."""
     import os
@@ -127,7 +143,7 @@ def load_secrets(scope: str | None) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="registry-lakehouse")
     ap.add_argument("stage", choices=["detect-changes", "bronze", "silver", "reference", "geo", "gold", "publish",
-                                      "cost-report", "all"])
+                                      "cost-report", "cost-reconcile", "all"])
     ap.add_argument("--country", action="append", choices=COUNTRY_CODES,
                     help="repeatable. Default: all countries")
     ap.add_argument("--landing-root")
@@ -138,13 +154,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--geocode-batch", type=int, default=1000)
     ap.add_argument("--samples", action="store_true", help="export stage samples (synthetic data only!)")
     ap.add_argument("--secret-scope", default=None, help="Databricks secret scope (pseudonym-key, alert-webhook)")
-    ap.add_argument("--workspace-id", help="cost-report: workspace of the job (in the job: {{workspace.id}})")
-    ap.add_argument("--job-id", help="cost-report: job to report on (in the job: {{job.id}})")
-    ap.add_argument("--cost-days", type=int, default=DEFAULT_REPORT_DAYS,
-                    help="cost-report: days of billing history to read")
+    ap.add_argument("--workspace-id", help="cost stages: workspace of the job (in the job: {{workspace.id}})")
+    ap.add_argument("--job-id", help="cost stages: job to report on (in the job: {{job.id}})")
+    ap.add_argument("--cost-days", type=int, default=None,
+                    help=f"cost stages: days of billing to read (default: report {DEFAULT_REPORT_DAYS}, "
+                         f"reconcile {DEFAULT_RECONCILE_DAYS})")
+    ap.add_argument("--settle-days", type=int, default=DEFAULT_SETTLE_DAYS,
+                    help="cost-reconcile: days without new billing rows before a run is final")
     args = ap.parse_args(argv)
-    if args.stage == "cost-report" and not (args.workspace_id and args.job_id):
-        ap.error("cost-report needs --workspace-id and --job-id")
+    if args.stage in ("cost-report", "cost-reconcile") and not (args.workspace_id and args.job_id):
+        ap.error(f"{args.stage} needs --workspace-id and --job-id")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     from registry_lakehouse.spark import get_spark
@@ -175,7 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.stage in ("publish", "all"):
             run_publish(spark, settings, args.samples)
         if args.stage == "cost-report":
-            run_cost_report(spark, settings, args.workspace_id, args.job_id, args.cost_days)
+            run_cost_report(spark, settings, args.workspace_id, args.job_id, args.cost_days or DEFAULT_REPORT_DAYS)
+        if args.stage == "cost-reconcile":
+            run_cost_reconcile(spark, settings, args.workspace_id, args.job_id,
+                               args.cost_days or DEFAULT_RECONCILE_DAYS, args.settle_days)
     except Exception as exc:
         notify("ERROR", f"stage '{args.stage}' failed for {countries}", f"{type(exc).__name__}: {exc}")
         raise

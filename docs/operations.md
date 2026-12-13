@@ -44,7 +44,7 @@ silver succeeds and gold fails.
 detect_changes ─► has_changes? ─ false ─► run ends
                        │ true
                        ├─► bronze (for_each changed registers, 3 at a time) ─► silver (for_each, 1 at a time) ─┐
-                       └─► reference (GeoNames gazetteer) ──────────────────────────────────────────────────────┴─► geo ─► gold ─► publish ─► cost_report (run_if ALL_DONE)
+                       └─► reference (GeoNames gazetteer) ──────────────────────────────────────────────────────┴─► geo ─► gold ─► publish ─► cost_report ─► cost_reconcile (both run_if ALL_DONE)
 ```
 
 Silver runs one country at a time because every country merges into the same `silver.company`
