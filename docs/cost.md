@@ -12,6 +12,7 @@ bill follows how much data each task scans and shuffles, and for how long.
 registry-cost estimate --sizes FR=9.3GB,GB=2.6GB,IE=184MB,NO=2.8GB,EE=92MB,ES=69MB --usd-per-dbu <your price>
 registry-cost estimate --landing s3://<bucket>/<prefix>/landing      # reads object sizes
 registry-cost report-sql                                            # query for real costs per run and SKU
+registry-lakehouse cost-reconcile --workspace-id <id> --job-id <id> # settle past runs (see below)
 registry-cost calibrate history.csv > coefficients.json              # fit DBU/GB per stage
 registry-cost estimate --sizes ... --coefficients coefficients.json  # calibrated prediction
 ```
@@ -78,13 +79,50 @@ usage without a matching price is kept and flagged in `unpriced_rows` rather tha
 
 The `cost_report` task runs inside the run it reports on, so that run's own usage is not billed
 yet; it appears in the next run's report. Older runs are recalculated from scratch every time, which
-also picks up late corrections.
+also picks up late corrections. Which numbers are final is tracked by `cost-reconcile` (below).
 
 ### Comparing with other numbers
 
 The account console shows list prices, so its usage figures should match `list_cost_usd`. The cloud
 invoice will not: it applies negotiated discounts and commitments, and includes the machines of
 classic clusters. Serverless and classic runs should not be compared on this table alone.
+
+## Settling costs (`cost-reconcile`)
+
+A run's cost is not known when the run ends: billing rows arrive hours later, and a correction can
+arrive days later. `registry-lakehouse cost-reconcile` keeps `ops.cost_reconciled`, a table that
+remembers each run's cost and says whether it is final:
+
+1. It runs the report query for the last `--cost-days` days (45 in the job).
+2. New run and SKU rows are added. A row whose billing values changed (quantity, cost,
+   `last_billing_update`, corrections, unpriced rows) is updated; if it was final, it is reopened
+   and `reopened_count` goes up.
+3. A row becomes final (`is_final`, `finalized_at`) when no billing row has arrived for it for
+   `--settle-days` days (3 in the job) and every usage row found a price. A row with
+   `unpriced_rows > 0` never becomes final, because its cost is unknown.
+
+The window is 45 days, not a week, because the job runs monthly: the `cost_reconcile` task (after
+`cost_report`) settles the previous month's run, whose billing has had a month to arrive. Running
+it by hand, for example a few days after a run, works the same way:
+
+```bash
+registry-lakehouse cost-reconcile --workspace-id <id> --job-id <id> --cost-days 7
+```
+
+Rows outside the window are left as they are, final or not. A correction for a run older than the
+window still shows in `ops.cost_by_run` (90 days), but does not reopen the row in
+`ops.cost_reconciled`.
+
+Extra columns, next to the report's columns:
+
+| Column | Meaning |
+|---|---|
+| `is_final` | No new billing for `--settle-days` days and every row priced. |
+| `finalized_at` | When the row was last marked final; empty while it is open. |
+| `reopened_count` | How many times a final row changed afterwards (a late correction). |
+| `updated_at` | Last time the row was inserted, changed or finalised. |
+
+## Running the queries
 
 Running the query is not free: it needs compute (the job's own serverless compute in `cost_report`,
 or a SQL warehouse in the editor, billed while it is on). It reads only billing rows, so the

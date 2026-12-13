@@ -61,6 +61,17 @@ ORDER BY started DESC, run_id, sku_name
 """.strip()
 # What every column and clause means: docs/cost.md, "Real cost per run".
 DEFAULT_REPORT_DAYS = 90
+# cost-reconcile: the window must reach back past the previous run (the job runs monthly), and a
+# run is final once no billing row has arrived for it for DEFAULT_SETTLE_DAYS.
+DEFAULT_RECONCILE_DAYS = 45
+DEFAULT_SETTLE_DAYS = 3
+
+
+def report_sql(usage_table: str = "system.billing.usage",
+               prices_table: str = "system.billing.list_prices") -> str:
+    """REPORT_SQL, optionally reading other tables (tests use fake billing and price tables)."""
+    return (REPORT_SQL.replace("system.billing.usage", usage_table)
+            .replace("system.billing.list_prices", prices_table))
 
 
 @dataclass(frozen=True)

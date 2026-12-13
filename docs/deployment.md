@@ -100,7 +100,7 @@ claim differs from `GitHubSubjectPrefix`: repositories with immutable OIDC subje
    prefix (GetBucketLocation on the bucket; ListBucket with an `s3:prefix` condition; Get/Put/DeleteObject
    on `<prefix>/*`). An existing location marked *read-only* must be switched to read/write.
    Grants on the `system` catalog (step 5) need a **metastore admin** (account console → Catalog →
-   metastore). Without them only the `cost_report` task is skipped, and it logs a warning.
+   metastore). Without them only the `cost_report` and `cost_reconcile` tasks are skipped, and they log a warning.
 5. **Secret scope** (with your own CLI login):
    ```bash
    databricks secrets create-scope registry-lakehouse
@@ -189,7 +189,7 @@ on the job, which workspace admins have.
 
 | What to show | Where |
 |---|---|
-| The pipeline as a graph | Jobs & Pipelines → `registry-lakehouse-prod` → *Tasks*: `detect_changes → has_changes → bronze / reference → silver → geo → gold → publish → cost_report`. Click a task for its description and the command it runs |
+| The pipeline as a graph | Jobs & Pipelines → `registry-lakehouse-prod` → *Tasks*: `detect_changes → has_changes → bronze / reference → silver → geo → gold → publish → cost_report → cost_reconcile`. Click a task for its description and the command it runs |
 | The job definition as code | the job → ⋮ → *View as code* (YAML), or `resources/registry_job.yml` in your project folder |
 | A real run, with timings and skipped stages | the same job → *Runs* → open a run; *for each* tasks expand per country |
 | Logs of one stage | in a run, click a task → *Output* |
@@ -197,7 +197,7 @@ on the job, which workspace admins have.
 | Schema, comments, sample rows | a table → *Overview* / *Sample data* |
 | Lineage bronze → silver → gold | a table → *Lineage* → *See lineage graph* |
 | History of a table (MERGE / SCD2 commits) | `registry.silver.company` → *History* |
-| Data-quality and cost results | `registry.ops.dq_results`, `registry.ops.cost_by_run` |
+| Data-quality and cost results | `registry.ops.dq_results`, `registry.ops.cost_by_run`, `registry.ops.cost_reconciled` |
 | Raw files and published site JSON | Catalog → `registry` → `files` → volumes `landing`, `site_data` |
 | The deployed copy (wheel, source, notebooks) | Workspace → Users → `<service principal>` → `.bundle/eu-company-registry-lakehouse/prod` (read-only) |
 

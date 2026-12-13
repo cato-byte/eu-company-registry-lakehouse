@@ -4,7 +4,7 @@
 #                          |yes
 #                          +-> bronze (changed countries) -> silver (changed countries) --+
 #                          +-> reference (gazetteer) -------------------------------------+-> geo -> gold -> publish
-#                                                                                                       \-> cost_report
+#                                                                                                       \-> cost_report -> cost_reconcile
 # Each stage also skips itself when its inputs are unchanged (ops.stage_state).
 #
 # Guard rails:
@@ -169,3 +169,17 @@ resources:
             entry_point: registry-lakehouse
             parameters: [ "cost-report", "--catalog", "${var.catalog}", "--landing-root", "${var.landing_root}",
                           "--workspace-id", "{{workspace.id}}", "--job-id", "{{job.id}}", "--cost-days", "90" ]
+
+        - task_key: cost_reconcile
+          description: "Settles the cost of earlier runs (late billing, corrections) in ops.cost_reconciled and marks them final"
+          depends_on: [ { task_key: cost_report } ]
+          run_if: ALL_DONE
+          environment_key: default
+          timeout_seconds: 600
+          python_wheel_task:
+            package_name: registry_lakehouse
+            entry_point: registry-lakehouse
+            # 45 days reaches back past the previous monthly run; final after 3 days without new billing rows.
+            parameters: [ "cost-reconcile", "--catalog", "${var.catalog}", "--landing-root", "${var.landing_root}",
+                          "--workspace-id", "{{workspace.id}}", "--job-id", "{{job.id}}",
+                          "--cost-days", "45", "--settle-days", "3" ]

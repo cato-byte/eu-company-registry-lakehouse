@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `registry-lakehouse cost-reconcile` and a `cost_reconcile` job task: re-reads recent billing into
+  `ops.cost_reconciled`, marks a run's cost final once no billing has arrived for it for 3 days,
+  and reopens a final run when a late correction arrives ([#22]). See
+  [docs/cost.md](docs/cost.md#settling-costs-cost-reconcile).
 - The production job and its deployment folder are visible read-only to all workspace users, and
   every task carries a description shown in the job's task graph.
 - CD copies the repository (code, notebooks, job definition) to the owner's Databricks workspace
