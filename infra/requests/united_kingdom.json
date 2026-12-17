@@ -1,6 +1,7 @@
 {
   "country": "UNITED_KINGDOM",
   "target_filename": "BasicCompanyDataAsOneFile.csv",
-  "resolver": "template",
-  "url_template": "https://download.companieshouse.gov.uk/BasicCompanyDataAsOneFile-{first_of_month}.zip"
+  "resolver": "listing",
+  "page": "https://download.companieshouse.gov.uk/en_output.html",
+  "file_pattern": "BasicCompanyDataAsOneFile-[0-9]{4}-[0-9]{2}-[0-9]{2}[.]zip"
 }

@@ -5,7 +5,7 @@
 
 Improvements over the original script:
 * URL resolvers: registers that publish a new URL each month (data.gouv.fr, CKAN portals,
-  dated Companies House files) are resolved at run time, with no manual edits.
+  the Companies House page) are resolved at run time, with no manual edits.
 * Unchanged files are skipped: the SHA-256 is compared with the previous manifest, so the
   Databricks job (file-arrival trigger) does not run, and cost nothing, when nothing changed.
 * Norway's single 2.8 GB JSON array is rewritten as gzipped NDJSON parts, so Spark reads it in
@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import urllib.parse
 import urllib.request
 import zipfile
@@ -40,9 +41,10 @@ CHUNK = 1024 * 1024
 class Request:
     country: str
     target_filename: str
-    resolver: str  # static | template | datagouv | ckan
+    resolver: str  # static | listing | datagouv | ckan
     url: str | None = None
-    url_template: str | None = None
+    page: str | None = None  # listing: the web page that links to the files
+    file_pattern: str | None = None  # listing: regular expression of the file name
     dataset: str | None = None
     resource_title_contains: str | None = None
     resource_format: str | None = None
@@ -59,19 +61,26 @@ class Request:
 # ----------------------------------------------------------------------------------------
 # URL resolution
 # ----------------------------------------------------------------------------------------
-def _get_json(url: str) -> Any:
+def _get_text(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=60) as resp:  # https URLs from reviewed config
-        return json.loads(resp.read().decode("utf-8"))
+        return resp.read().decode("utf-8")
 
 
-def resolve_url(r: Request, today: dt.date) -> str:
+def _get_json(url: str) -> Any:
+    return json.loads(_get_text(url))
+
+
+def resolve_url(r: Request) -> str:
     if r.resolver == "static":
         assert r.url
         return r.url
-    if r.resolver == "template":
-        assert r.url_template
-        return r.url_template.format(first_of_month=today.replace(day=1).isoformat(), today=today.isoformat())
+    if r.resolver == "listing":
+        assert r.page and r.file_pattern
+        names = re.findall(r.file_pattern, _get_text(r.page))
+        if not names:
+            raise LookupError(f"no file matching {r.file_pattern!r} on {r.page}")
+        return urllib.parse.urljoin(r.page, max(names))  # names end with an ISO date: the last is the newest
     if r.resolver == "datagouv":
         meta = _get_json(f"https://www.data.gouv.fr/api/1/datasets/{r.dataset}/")
         candidates = [res for res in meta["resources"]
@@ -163,7 +172,7 @@ def lambda_handler(event: dict, context: Any = None) -> dict:
     prefix = f"{country_prefix}/ingest_date={today.isoformat()}"
     s3 = boto3.client("s3")
 
-    url = resolve_url(r, today)
+    url = resolve_url(r)
     local = os.path.join(TMP, "download.bin")
     try:
         size, sha = download(url, local)
