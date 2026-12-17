@@ -1,6 +1,5 @@
 """Lambda logic, tested without AWS: URL resolution, skip/guard rules, NDJSON conversion, geocoding."""
 
-import datetime as dt
 import gzip
 import json
 import re
