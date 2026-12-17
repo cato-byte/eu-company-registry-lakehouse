@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A Databricks monitor on `gold.agg_city_industry`, defined in the bundle: rows, missing values and
+  changes since last month, for each country ([#23]).
 - `registry-lakehouse cost-reconcile` and a `cost_reconcile` job task: re-reads recent billing into
   `ops.cost_reconciled`, marks a run's cost final once no billing has arrived for it for 3 days,
   and reopens a final run when a late correction arrives ([#22]). See
@@ -96,3 +98,4 @@ First tagged release: the pipeline as it runs in production.
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
 [#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
+[#23]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/23

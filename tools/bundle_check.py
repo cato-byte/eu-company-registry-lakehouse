@@ -20,7 +20,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 FAKE_SP = "00000000-0000-0000-0000-000000000000"
 
 
+# Who deploys each target: production is deployed by the service principal that runs it.
+DEPLOYERS = {"dev": "ci@example.com", "prod": FAKE_SP}
+
+
 class Stub(BaseHTTPRequestHandler):
+    user = ""
+
     def _send(self, body: dict) -> None:
         data = json.dumps(body).encode()
         self.send_response(200)
@@ -31,7 +37,7 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if "scim/v2/Me" in self.path:
-            self._send({"userName": "ci@example.com", "id": "1"})
+            self._send({"userName": self.user, "id": "1"})
         elif "workspace/get-status" in self.path:
             self._send({"object_type": "DIRECTORY", "path": "/", "object_id": 1})
         else:
@@ -50,7 +56,6 @@ def main(argv: list[str]) -> int:
     env = {
         **os.environ,
         "DATABRICKS_HOST": f"http://127.0.0.1:{server.server_port}",
-        "DATABRICKS_TOKEN": "stub",
         "BUNDLE_VAR_alert_email": "alerts@example.com",
         "BUNDLE_VAR_service_principal_id": FAKE_SP,
         # Never fall back to a developer's real login profile (~/.databrickscfg).
@@ -60,7 +65,8 @@ def main(argv: list[str]) -> int:
     for var in ("DATABRICKS_CLIENT_ID", "DATABRICKS_CLIENT_SECRET", "DATABRICKS_CONFIG_PROFILE"):
         env.pop(var, None)
     failed = False
-    for target in ("dev", "prod"):
+    for target, Stub.user in DEPLOYERS.items():
+        env["DATABRICKS_TOKEN"] = f"stub-{target}"  # the CLI remembers the user of each token
         res = subprocess.run([cli, "bundle", "validate", "-t", target, "--strict"], env=env,
                              capture_output=True, text=True, check=False)
         out = "\n".join(line for line in (res.stdout + res.stderr).splitlines() if "oidc_endpoint" not in line)

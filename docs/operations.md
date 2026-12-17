@@ -83,11 +83,22 @@ can be repaired and re-run on its own (bronze and silver are idempotent per snap
 
 ### Monitoring the tables themselves
 
-The checks above run inside the job. Databricks data quality monitoring (formerly Lakehouse
-Monitoring) watches the tables from outside: freshness and completeness on a schema, or profile and
-drift metrics on one table. It is not set up yet. The natural first candidates are
-`silver.company`, which would catch a register that stops updating, and `gold.agg_city_industry`,
-which feeds the map. It runs on serverless and is billed separately from the job.
+The checks above run inside the job, so they say nothing when the job does not run. A Databricks
+monitor (data profiling, formerly Lakehouse Monitoring) watches `gold.agg_city_industry`, the table
+behind the map, from outside. It is defined in `resources/monitoring.yml` and runs on the 7th, one day
+after the pipeline.
+
+| Question | Where to look |
+|---|---|
+| Did a country lose rows or values? | `ops.agg_city_industry_profile_metrics`, one slice per `country_code` |
+| What changed since last month? | `ops.agg_city_industry_drift_metrics` |
+| The same, as charts | Catalog → `registry` → `gold` → `agg_city_industry` → *Quality* |
+
+Databricks sends an e-mail only if the monitor itself fails. An alert on a value, such as a country
+that loses 20% of its rows, needs a SQL alert on these tables, which uses a SQL warehouse.
+
+The monitor runs on serverless and is billed separately from the job. It watches this table and not
+`silver.company`, which is much larger and has personal data.
 
 ## Delta Lake features in use
 
