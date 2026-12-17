@@ -6,8 +6,8 @@ push to main ──► cd: ci again ──► production approval ──► AWS 
                                                      └──► Databricks job (Asset Bundle)
 ```
 
-* Databricks is deployed with `databricks bundle deploy -t prod` by a service principal over
-  OAuth M2M. The production job runs as that principal, from a folder only it can write. Each
+* Databricks is deployed with `databricks bundle deploy -t prod` by a service principal, through
+  GitHub OIDC: each deploy gets a short-lived token, and no Databricks secret is stored in GitHub. The production job runs as that principal, from a folder only it can write. Each
   deploy builds a wheel with a unique version (`<release>+<run>.g<sha>`, e.g. `1.0.0+57.g1a2b3c4`),
   so serverless never picks up a stale wheel, and the version still names the release it came from.
 * AWS is deployed with `sam deploy` through GitHub OIDC, using a short-lived role that only the
@@ -85,8 +85,25 @@ claim differs from `GitHubSubjectPrefix`: repositories with immutable OIDC subje
 ### 2. Databricks: service principal and Unity Catalog
 
 1. **Service principal:** Settings → Identity and access → Service principals → Add. Name it
-   `registry-lakehouse-deployer`. Under *Secrets*, generate an OAuth secret, and note the
-   **application id** and the **secret**.
+   `registry-lakehouse-deployer`. Note its **application id**. Do not generate a secret.
+   Then let the `production` environment of this repository sign in as this service principal. You need to
+   be an **account** admin, and to sign in to the account console
+   (`databricks auth login --host https://accounts.cloud.databricks.com --account-id <account-id>`):
+   ```bash
+   databricks account service-principals list        # the numeric id, not the application id
+   gh api repos/<owner>/<repo>/actions/oidc/customization/sub -q .sub_claim_prefix
+   databricks account service-principal-federation-policy create <numeric-id> --json '{
+     "oidc_policy": {
+       "issuer": "https://token.actions.githubusercontent.com",
+       "audiences": ["<account-id>"],
+       "subject": "<sub_claim_prefix>:environment:production"
+     }
+   }'
+   ```
+   The subject must match exactly, including the numeric ids that recent repositories have in their prefix.
+   If the deploy fails because of the audience, add `<DATABRICKS_HOST>/oidc/v1/token` to `audiences`.
+   **Moving from a client secret:** create the policy first, deploy once with it, then delete the secret
+   in Databricks and `DATABRICKS_CLIENT_SECRET` in GitHub.
 2. **Entitlements:** give it *Workspace access*, and allow it to use serverless compute (default in
    most workspaces).
 3. **Storage credential:** Catalog → External data → Credentials → Create → *AWS IAM role*, named
@@ -121,7 +138,6 @@ Repository → Settings → Environments → **New environment `production`**:
 |---|---|
 | `DATABRICKS_HOST` | `https://<workspace>.cloud.databricks.com` |
 | `DATABRICKS_CLIENT_ID` | service principal application id |
-| `DATABRICKS_CLIENT_SECRET` | its OAuth secret |
 | `ALERT_EMAIL` | where failure / slow-run / Lambda alarms go |
 | `AWS_DEPLOY_ROLE_ARN` | output of step 1 |
 | `LANDING_BUCKET` | landing bucket name |

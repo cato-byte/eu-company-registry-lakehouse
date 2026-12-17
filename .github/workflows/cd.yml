@@ -4,8 +4,9 @@
 #                                                            └──► Databricks job (bundle)
 #
 # Credentials:
-#   * Databricks: OAuth machine-to-machine with a service principal (no personal tokens).
-#   * AWS: GitHub OIDC -> short-lived role (no access keys stored anywhere).
+#   * Databricks: GitHub OIDC -> short-lived token of a service principal.
+#   * AWS: GitHub OIDC -> short-lived role.
+# No key or password is stored anywhere.
 # Everything identifying (host, bucket, e-mail, ids) is a *secret* of the `production`
 # environment, because the logs of a public repository are public and only secrets are masked.
 # See docs/deployment.md for the one-time setup.
@@ -73,11 +74,14 @@ jobs:
     if: vars.DEPLOY_DATABRICKS == 'true'  # repository variable: switch on once the workspace setup is done
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write  # GitHub OIDC -> Databricks service principal
     timeout-minutes: 20
     env:
+      DATABRICKS_AUTH_TYPE: github-oidc
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       BUNDLE_VAR_service_principal_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
       BUNDLE_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       BUNDLE_VAR_catalog: ${{ vars.DATABRICKS_CATALOG || 'registry' }}
