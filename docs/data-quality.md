@@ -112,6 +112,9 @@ Measured on the 17 million active establishments of that file, which are also th
 | the same class (4 digits) | 93.9% |
 | the same division (2 digits) | 97.6% |
 
-The weakest codes are in retail, for example 47.12H (right for 51%), because NAF 2025 no longer separates
-shops from markets and online sales. A change of French retail classes in 2027 is therefore mostly a change
-of classification, not of the economy.
+Two changes cannot be undone by a translation, so expect a jump in these sectors in 2027. It comes from
+the classification, not from the economy:
+
+* **Associations of co-owners of a building** move from support services to buildings (81.10) to
+  associations (94.99): 159,000 active establishments, almost the whole of class 81.10.
+* **Retail** no longer separates shops from markets and online sales. For example, 47.12H is right for 51%.

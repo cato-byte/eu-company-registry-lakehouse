@@ -119,11 +119,13 @@ def test_france_after_the_switch_to_naf_2025(bronze):
     after = (today.withColumn("activitePrincipaleEtablissement", F.col("activitePrincipaleNAF25Etablissement"))
              .withColumn("nomenclatureActivitePrincipaleEtablissement", F.lit("NAF2025"))
              .withColumn("activitePrincipaleNAF25Etablissement", F.lit(None).cast("string")))
-    divisions = [{r.business_id: r.nace_division for r in canonical_snapshot(df, "FR", date(2027, 2, 1)).collect()}
-                 for df in (today, after)]
-    assert divisions[0] and all(divisions[1].values())
-    same = sum(divisions[1][company] == division for company, division in divisions[0].items())
-    assert same / len(divisions[0]) > 0.9
+    before_switch, after_switch = (
+        {r.business_id: r.nace_code for r in canonical_snapshot(df, "FR", date(2027, 2, 1)).collect()}
+        for df in (today, after)
+    )
+    changes = {(old, after_switch[company]) for company, old in before_switch.items() if after_switch[company] != old}
+    # Associations of co-owners move from services to buildings to associations: see docs/data-quality.md
+    assert before_switch and changes == {("81.10", "94.99")}
 
 
 def test_united_kingdom(bronze):
