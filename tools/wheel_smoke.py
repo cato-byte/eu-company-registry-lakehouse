@@ -47,6 +47,9 @@ def main() -> int:
     check(len(divisions) > 80 and divisions.get("03") == "A",
           f"reference/nace_rev2_divisions.csv packaged ({len(divisions)} divisions)")
 
+    naf = resources.files("registry_lakehouse.reference").joinpath("naf2025_to_nace_rev2.csv")
+    check(naf.is_file(), "reference/naf2025_to_nace_rev2.csv is in the wheel")
+
     bin_dir = Path(sys.executable).parent
     for args in (["registry-lakehouse", "--help"], ["registry-cost", "estimate", "--sizes", "FR=1GB,GB=1GB"]):
         exe = shutil.which(args[0], path=str(bin_dir))

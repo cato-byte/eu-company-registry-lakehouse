@@ -30,6 +30,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- France keeps its industries after INSEE switches to NAF 2025 in January 2027: new codes are translated
+  to NACE Rev. 2, and the column that INSEE removes is optional. Codes of an unknown classification now
+  fail the rule `industry_mapped_to_nace` instead of being ignored ([#37]).
 - The cost report selects runs by workspace and job id instead of `job_name LIKE '%registry%'`, so
   dev and personal copies of the job are no longer counted; prices are matched on cloud and usage
   unit too, so a usage row can no longer be priced twice. `ops.cost_by_run` now has one row per run
@@ -96,3 +99,4 @@ First tagged release: the pipeline as it runs in production.
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
 [#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
+[#37]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/37

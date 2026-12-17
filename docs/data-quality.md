@@ -29,6 +29,7 @@ a source gap and a choice of business key; the Navarra end-to-end tests cover th
 | FR | `[ND]` in any field (non-diffusible person, opted out of publication) | global sentinel → NULL. Row treated as a natural person: no street, no name, no coordinates | `test_france` |
 | FR | creation date `1900-01-01` = unknown | date sentinel → NULL | `test_parse_date` |
 | FR | four activity nomenclatures (NAP, NAF1993, NAFRev1, NAFRev2) | only NAFRev2 is mapped to NACE. Others kept as local code | `test_france` |
+| FR | NAF 2025 replaces NAFRev2 in January 2027, and the temporary column with both codes disappears | the column is optional. Each new code takes the old class that it replaces most often: exact for 94% of active establishments, right division for 98% (see below) | `test_france_after_the_switch…` |
 | FR | Lambert-93 coordinates, but overseas departments (97x/98x) use other projections | converted only for metropolitan communes. Bounding-box check | `test_overseas_…`, `test_france` |
 | FR | `PARIS 15`, `MARSEILLE 8` arrondissements | collapsed to the city | `test_france` |
 | FR | establishment file has no company name for most rows (it is in StockUniteLegale) | usage name or sign when present. Documented gap | — |
@@ -94,3 +95,23 @@ From profiling, in order of likelihood: (1) format drift between releases of the
 (Navarra), (2) encoding problems (mojibake, BOM), (3) new code values in status / legal form lists
 (caught by `status_known`), (4) truncated downloads (volume guard + Lambda size check),
 (5) renamed or added columns (drift check). Each of these has a test built on a real example.
+
+## From NAF 2025 to NACE Rev. 2
+
+In January 2027 INSEE replaces all French activity codes. The other registers still use NACE Rev. 2,
+so France must be translated to stay comparable.
+
+A new code can replace several old ones. The INSEE file of December 2026 has both codes for 19 million
+establishments, so `tools/naf2025_crosswalk.py` counts them and keeps the most frequent old class for
+each new code, in `reference/naf2025_to_nace_rev2.csv`. The `share` column says how often it is right.
+
+Measured on the 17 million active establishments of that file, which are also those used to choose:
+
+| The translation gives | Establishments |
+|---|---|
+| the same class (4 digits) | 93.9% |
+| the same division (2 digits) | 97.6% |
+
+The weakest codes are in retail, for example 47.12H (right for 51%), because NAF 2025 no longer separates
+shops from markets and online sales. A change of French retail classes in 2027 is therefore mostly a change
+of classification, not of the economy.

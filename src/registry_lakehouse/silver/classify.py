@@ -130,6 +130,18 @@ def nace_divisions() -> list[dict[str, str]]:
     return list(csv.DictReader(text.splitlines()))
 
 
+@cache
+def naf2025_classes() -> dict[str, str]:
+    """NAF 2025 code -> the NACE Rev. 2 class that it replaces most often (tools/naf2025_crosswalk.py)."""
+    text = resources.files("registry_lakehouse.reference").joinpath("naf2025_to_nace_rev2.csv").read_text("utf-8")
+    return {row["naf2025"]: row["nace_rev2"] for row in csv.DictReader(text.splitlines())}
+
+
+def nace_from_naf2025(code: Column) -> Column:
+    """'03.11Y' -> '03.11'. No code exists in both versions of NAF, so any other code -> NULL."""
+    return F.create_map(*[F.lit(x) for pair in naf2025_classes().items() for x in pair])[code]
+
+
 def nace_section(division: Column) -> Column:
     """'03' -> 'A'. Unknown divisions (e.g. '00', '04') -> NULL, which flags an invalid code."""
     mapping = F.create_map(*[F.lit(x) for row in nace_divisions() for x in (row["division"], row["section"])])

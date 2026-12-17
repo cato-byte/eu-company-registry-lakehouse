@@ -45,6 +45,7 @@ def load_contracts() -> dict[str, SourceContract]:
     contracts = {}
     for code, spec in raw.items():
         columns = tuple(spec["columns"])
+        mandatory = [c for c in columns if c not in spec.get("optional_columns", [])]
         contracts[str(code)] = SourceContract(
             country_code=str(code),
             country=spec["country"],
@@ -55,7 +56,7 @@ def load_contracts() -> dict[str, SourceContract]:
             cadence=spec["cadence"],
             drift_policy=spec["drift_policy"],
             columns=columns,
-            required_columns=tuple(spec.get("required_columns", columns)),
+            required_columns=tuple(spec.get("required_columns", mandatory)),
             pii_columns=tuple(spec.get("pii_columns", [])),
             delimiter=spec.get("delimiter", ","),
             id_column=bronze_column_name(spec["id_column"]),
