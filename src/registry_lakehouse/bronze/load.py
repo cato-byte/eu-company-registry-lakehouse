@@ -189,7 +189,8 @@ def load_bronze(spark: SparkSession, settings: Settings, country_code: str) -> B
 
     if contract.format == "csv":
         header = actual_csv_header(spark, snapshot.paths[0], contract)
-        drift = enforce(detect_drift(country_code, list(contract.columns), header, contract.drift_policy))
+        expected = [c for c in contract.columns if c in header or c in contract.required_columns]
+        drift = enforce(detect_drift(country_code, expected, header, contract.drift_policy))
         raw = read_csv_snapshot(spark, snapshot, contract, header)
     elif contract.format == "ndjson":
         keys = actual_json_keys(spark, snapshot.paths)

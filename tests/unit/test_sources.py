@@ -112,6 +112,22 @@ def test_france(bronze):
     assert df.where("id_checksum_valid = false").count() == 1
 
 
+def test_france_after_the_switch_to_naf_2025(bronze):
+    tables, _ = bronze
+    today = tables["FR"].where("nomenclatureActivitePrincipaleEtablissement = 'NAFRev2' "
+                               "AND activitePrincipaleNAF25Etablissement IS NOT NULL")
+    after = (today.withColumn("activitePrincipaleEtablissement", F.col("activitePrincipaleNAF25Etablissement"))
+             .withColumn("nomenclatureActivitePrincipaleEtablissement", F.lit("NAF2025"))
+             .withColumn("activitePrincipaleNAF25Etablissement", F.lit(None).cast("string")))
+    before_switch, after_switch = (
+        {r.business_id: r.nace_code for r in canonical_snapshot(df, "FR", date(2027, 2, 1)).collect()}
+        for df in (today, after)
+    )
+    changes = {(old, after_switch[company]) for company, old in before_switch.items() if after_switch[company] != old}
+    # Associations of co-owners move from services to buildings to associations: see docs/data-quality.md
+    assert before_switch and changes == {("81.10", "94.99")}
+
+
 def test_united_kingdom(bronze):
     df = canon(bronze, "GB")
     assert df.where("nace_code = '03.11'").count() >= 1

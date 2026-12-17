@@ -55,6 +55,11 @@ def test_duplicate_header_names_fail_fast():
         detect_drift("X", ["a", "b"], ["a", "a", "b"])
 
 
+def test_a_column_that_will_disappear_is_optional():
+    france = get_contract("FR")
+    assert set(france.columns) - set(france.required_columns) == {"activitePrincipaleNAF25Etablissement"}
+
+
 def test_every_contract_is_consistent():
     contracts = load_contracts()
     assert set(contracts) == {"FR", "GB", "IE", "EE", "ES", "NO"}

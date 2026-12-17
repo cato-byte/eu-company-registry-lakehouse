@@ -1,7 +1,8 @@
 """INSEE SIRENE establishments -> canonical.
 
 Observed quirks: '[ND]' placeholders on non-diffusible rows (statutDiffusion = 'P'), creation
-date 1900-01-01 meaning "unknown", four activity nomenclatures (only NAFRev2 maps to NACE),
+date 1900-01-01 meaning "unknown", five activity nomenclatures (NAFRev2 maps to NACE, and its
+successor of January 2027, NAF 2025, is translated),
 Lambert-93 coordinates that are only valid in metropolitan France, and arrondissement
 names such as 'PARIS 15'.
 """
@@ -14,7 +15,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from registry_lakehouse.silver import parsers as p
-from registry_lakehouse.silver.classify import legal_form_category, status
+from registry_lakehouse.silver.classify import legal_form_category, nace_from_naf2025, status
 
 # INSEE headcount bands (trancheEffectifs) -> (min, max)
 EMPLOYEE_BANDS = {
@@ -66,7 +67,7 @@ def map_france(bronze: DataFrame, snapshot_date: date) -> DataFrame:
         F.when(
             F.col("nomenclatureActivitePrincipaleEtablissement") == "NAFRev2",
             p.nace_from_dotted("activitePrincipaleEtablissement"),
-        ).alias("nace_code"),
+        ).otherwise(nace_from_naf2025(p.clean_text("activitePrincipaleEtablissement"))).alias("nace_code"),
         _band("trancheEffectifsEtablissement", 0).alias("employees_min"),
         _band("trancheEffectifsEtablissement", 1).alias("employees_max"),
         F.lit(None).cast("string").alias("vat_number"),

@@ -9,6 +9,7 @@
 #     strict  -> any added/removed/renamed column fails the run
 #     additive -> new columns are allowed (kept in _rescued_data), removed/renamed fail
 #   grain: LEGAL_ENTITY or ESTABLISHMENT (France and Navarra publish establishments)
+#   optional_columns: may be missing from the file, and are then NULL.
 #   pii_columns: dropped at bronze (data minimisation), never reach the lakehouse.
 
 sources:
@@ -23,6 +24,7 @@ sources:
     cadence: monthly
     drift_policy: additive
     pii_columns: []
+    optional_columns: [activitePrincipaleNAF25Etablissement]  # INSEE removes it in January 2027
     columns: [siren, nic, siret, statutDiffusionEtablissement, dateCreationEtablissement,
       trancheEffectifsEtablissement, anneeEffectifsEtablissement,
       activitePrincipaleRegistreMetiersEtablissement, dateDernierTraitementEtablissement,

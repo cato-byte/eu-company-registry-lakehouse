@@ -50,8 +50,8 @@ RULES: list[Rule] = [
          "Legal entities have a name", countries=("GB", "IE", "EE", "NO", "ES")),
     Rule("industry_mapped_to_nace",
          lambda: _c("industry_code_local").isNull() | _c("nace_code").isNotNull()
-         | ~_c("industry_scheme").isin("NAFRev2", "UK_SIC_2007", "NACE_REV2", "SN2007", "CNAE_2009"),
-         "WARN", "A NACE-compatible activity code converts to a valid NACE Rev. 2 class",
+         | F.coalesce(_c("industry_scheme"), F.lit("")).isin("", "NAP", "NAF1993", "NAFRev1", "NACE_REV1"),
+         "WARN", "An activity code converts to a valid NACE Rev. 2 class, unless its classification is an old one",
          max_failure_rate=0.10),
     Rule("postal_code_valid", lambda: _c("postal_code").isNotNull(), "WARN",
          "Postal code present and well-formed (drives geocoding precision)"),
