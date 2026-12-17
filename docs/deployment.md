@@ -93,6 +93,8 @@ claim differs from `GitHubSubjectPrefix`: repositories with immutable OIDC subje
    `registry_s3`. Follow the trust-policy instructions shown, and give the role read/write on the
    landing bucket and on the website-data bucket/prefix.
 4. **Catalog, volumes and grants:** run `infra/databricks/setup.sql` after filling in the placeholders.
+   [Terraform](../infra/databricks/terraform/README.md) can manage the same catalog, volumes and grants
+   (steps 2, 3, 4 and 6 of the script), and shows any later difference.
    If a `CREATE EXTERNAL LOCATION` fails with `LOCATION_OVERLAP`, an existing external location
    (for example one created for other workloads) already covers that S3 path. Skip that statement and keep
    the rest: Unity Catalog uses the existing location, whose credential then needs read/write on those prefixes.

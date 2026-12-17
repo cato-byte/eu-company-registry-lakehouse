@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Terraform for the catalog, its volumes and its access rights, with tests that need no workspace ([#19]).
+  See [ADR 0005](docs/adr/0005-terraform-for-unity-catalog.md).
 - `registry-lakehouse cost-reconcile` and a `cost_reconcile` job task: re-reads recent billing into
   `ops.cost_reconciled`, marks a run's cost final once no billing has arrived for it for 3 days,
   and reopens a final run when a late correction arrives ([#22]). See
@@ -96,3 +98,4 @@ First tagged release: the pipeline as it runs in production.
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
 [#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
+[#19]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/19
