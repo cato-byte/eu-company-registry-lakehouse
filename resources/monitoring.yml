@@ -1,0 +1,27 @@
+# Databricks watches the table behind the map from outside the job (data profiling).
+#
+# The job checks the rows that it processes. If it stops running, or produces strange totals, only
+# something outside it can notice. This monitor measures the table each month, after the pipeline, and
+# compares it with the month before: rows, missing values and distributions, for each country. The
+# results are two tables, <table>_profile_metrics and <table>_drift_metrics, and a dashboard.
+#
+# Only in production: a development catalog has no data to watch. The table must exist first, so run the
+# pipeline once before the first deploy of this file. It holds totals only, with no personal data.
+
+targets:
+  prod:
+    resources:
+      quality_monitors:
+        city_industry:
+          table_name: ${var.catalog}.gold.agg_city_industry
+          output_schema_name: ${var.catalog}.ops
+          assets_dir: ${workspace.root_path}/monitoring
+          snapshot: {}
+          slicing_exprs: [ country_code ]
+          schedule:
+            # On the 7th at 04:00: one day after the pipeline.
+            quartz_cron_expression: "0 0 4 7 * ?"
+            timezone_id: Europe/Paris
+          notifications:
+            on_failure:
+              email_addresses: [ "${var.alert_email}" ]
