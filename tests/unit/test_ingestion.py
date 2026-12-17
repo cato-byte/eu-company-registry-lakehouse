@@ -1,8 +1,8 @@
 """Lambda logic, tested without AWS: URL resolution, skip/guard rules, NDJSON conversion, geocoding."""
 
-import datetime as dt
 import gzip
 import json
+import re
 
 import pytest
 
@@ -20,8 +20,8 @@ def test_request_files_have_no_bucket_and_valid_resolvers():
         spec = json.loads(f.read_text())
         assert "bucket" not in spec, f"{f.name}: bucket must come from the environment"
         r = d.Request.from_dict(spec)
-        assert r.resolver in {"static", "template", "datagouv", "ckan"}
-        for url in (r.url, r.url_template, r.api_base):
+        assert r.resolver in {"static", "listing", "datagouv", "ckan"}
+        for url in (r.url, r.page, r.api_base):
             assert url is None or url.startswith("https://"), f.name
 
 
@@ -36,15 +36,27 @@ def test_reference_requests_land_one_folder_per_source():
 
 def test_sam_template_schedules_every_request():
     template = (ROOT / "infra" / "template.yaml").read_text()
+    scheduled = [json.loads(line) for line in re.findall(r"Input: '(\{.*\})'", template)]
     requests = [*(ROOT / "infra" / "requests").glob("*.json"), *(ROOT / "infra" / "requests" / "reference").glob("*.json")]
     for f in requests:
-        assert f'"country": "{json.loads(f.read_text())["country"]}"' in template.replace('"country":"', '"country": "'), f.name
+        assert json.loads(f.read_text()) in scheduled, f"{f.name} and infra/template.yaml differ"
 
 
-def test_template_resolver_uses_first_of_month():
-    r = d.Request(country="UNITED_KINGDOM", target_filename="x.csv", resolver="template",
-                  url_template="https://download.companieshouse.gov.uk/BasicCompanyDataAsOneFile-{first_of_month}.zip")
-    assert d.resolve_url(r, dt.date(2026, 10, 13)).endswith("-2026-10-01.zip")
+def uk_request():
+    return d.Request.from_dict(json.loads((ROOT / "infra" / "requests" / "united_kingdom.json").read_text()))
+
+
+def test_listing_resolver_takes_the_newest_file(monkeypatch):
+    page = """<a href="BasicCompanyDataAsOneFile-2026-11-30.zip"> <a href="BasicCompanyDataAsOneFile-2026-12-17.zip">
+              <a href="BasicCompanyData-2026-12-17-part1_7.zip">"""
+    monkeypatch.setattr(d, "_get_text", lambda url: page)
+    assert d.resolve_url(uk_request()) == "https://download.companieshouse.gov.uk/BasicCompanyDataAsOneFile-2026-12-17.zip"
+
+
+def test_listing_resolver_reports_a_changed_page(monkeypatch):
+    monkeypatch.setattr(d, "_get_text", lambda url: "<p>We moved</p>")
+    with pytest.raises(LookupError, match="companieshouse"):
+        d.resolve_url(uk_request())
 
 
 def test_datagouv_resolver_picks_latest_matching_resource(monkeypatch):
@@ -59,7 +71,7 @@ def test_datagouv_resolver_picks_latest_matching_resource(monkeypatch):
     monkeypatch.setattr(d, "_get_json", lambda url: meta)
     r = d.Request(country="FRANCE", target_filename="x", resolver="datagouv", dataset="sirene",
                   resource_title_contains="Fichier StockEtablissement - ", resource_format="zip")
-    assert d.resolve_url(r, dt.date(2026, 10, 13)) == "https://a/new.zip"
+    assert d.resolve_url(r) == "https://a/new.zip"
 
 
 def test_unchanged_download_is_skipped_and_truncated_one_refused():

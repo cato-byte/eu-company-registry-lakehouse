@@ -30,6 +30,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The UK download reads the Companies House page to find the latest file. The file is now named after
+  its publication day, so the address built from the first of the month no longer existed ([#36]).
 - The cost report selects runs by workspace and job id instead of `job_name LIKE '%registry%'`, so
   dev and personal copies of the job are no longer counted; prices are matched on cloud and usage
   unit too, so a usage row can no longer be priced twice. `ops.cost_by_run` now has one row per run
@@ -96,3 +98,4 @@ First tagged release: the pipeline as it runs in production.
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
 [#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
+[#36]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/36
