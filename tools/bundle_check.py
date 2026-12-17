@@ -56,7 +56,6 @@ def main(argv: list[str]) -> int:
     env = {
         **os.environ,
         "DATABRICKS_HOST": f"http://127.0.0.1:{server.server_port}",
-        "DATABRICKS_TOKEN": "stub",
         "BUNDLE_VAR_alert_email": "alerts@example.com",
         "BUNDLE_VAR_service_principal_id": FAKE_SP,
         # Never fall back to a developer's real login profile (~/.databrickscfg).
@@ -67,6 +66,7 @@ def main(argv: list[str]) -> int:
         env.pop(var, None)
     failed = False
     for target, Stub.user in DEPLOYERS.items():
+        env["DATABRICKS_TOKEN"] = f"stub-{target}"  # the CLI remembers the user of each token
         res = subprocess.run([cli, "bundle", "validate", "-t", target, "--strict"], env=env,
                              capture_output=True, text=True, check=False)
         out = "\n".join(line for line in (res.stdout + res.stderr).splitlines() if "oidc_endpoint" not in line)
