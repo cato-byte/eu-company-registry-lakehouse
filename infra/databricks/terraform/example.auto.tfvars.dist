@@ -1,0 +1,6 @@
+catalog              = "registry_dev"
+lakehouse_url        = "s3://<landing-bucket>/company_records/lakehouse"
+site_data_url        = "s3://<site-bucket>/<site-data-prefix>"
+service_principal_id = "<application id>"
+owner_email          = "<your Databricks login>"
+# readers_group      = "registry-readers"
