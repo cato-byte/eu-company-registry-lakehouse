@@ -22,6 +22,11 @@ All notable changes to this project are documented here. The format follows
 - `docs/deployment.md`: how to browse the project in the Databricks UI (Git folder, job graph,
   tables, lineage); `infra/databricks/setup.sql` step 6 is no longer optional.
 
+### Security
+
+- CD signs in to Databricks with GitHub OIDC, like it already does with AWS. No long-lived secret is stored
+  any more ([#18]). This needs a federation policy: see [docs/deployment.md](docs/deployment.md).
+
 ### Continuous integration
 
 - CI builds the wheel, installs it into a clean virtualenv outside the checkout and smoke-tests
@@ -95,4 +100,5 @@ First tagged release: the pipeline as it runs in production.
 [#7]: https://github.com/cato-byte/eu-company-registry-lakehouse/pull/7
 [#8]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/8
 [#12]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/12
+[#18]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/18
 [#22]: https://github.com/cato-byte/eu-company-registry-lakehouse/issues/22
